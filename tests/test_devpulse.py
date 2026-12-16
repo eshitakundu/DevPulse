@@ -1,8 +1,11 @@
 import asyncio
 
+import httpx
+import pytest
+
 from devpulse.agent import investigate as _investigate, run_analysis as _run_analysis
 from devpulse.baseline import analyse, score
-from devpulse.hn import clean, names_tool
+from devpulse.hn import HackerNews, clean, names_tool, relevance
 from devpulse.models import Analysis, Point
 from devpulse.render import to_markdown
 from devpulse.validator import validate
@@ -27,6 +30,7 @@ def test_tool_must_be_a_whole_word_in_the_title():
     assert names_tool("Show HN: Bun 1.0", "Bun")
     assert not names_tool("A bunch of tips", "Bun")
     assert names_tool("Why we left Node.js", "Node.js")
+    assert names_tool("C++ in 2026", "C++") and not names_tool("C++ and C# in 2026", "C")
 
 
 def test_clean_strips_html_and_entities():
@@ -37,6 +41,55 @@ def test_retrieval_reads_only_threads_about_the_tool():
     titles, found = asyncio.run(fake_hn().comments("Widget"))
     assert titles == ["Show HN: Widget 1.0"]
     assert len(found) == 6 and [c.ref for c in found] == [f"C{i}" for i in range(1, 7)]
+
+
+ON_TOPIC = "We rewrote the backend in Go and the compiler made refactoring the codebase easy for us."
+OFF_TOPIC = "He should be allowed to go home now, the whole case went on for far too many years."
+
+
+def go_hn(threads, queries=None, fail=False):
+    """HN where every story search returns `threads`: {title: comment text}."""
+    stories = {str(i): (title, text) for i, (title, text) in enumerate(threads.items())}
+
+    def handler(request):
+        params = request.url.params
+        if params["tags"] == "story":
+            if queries is not None:
+                queries.append(params["query"])
+            return httpx.Response(200, json={"hits": [
+                {"objectID": i, "title": title, "num_comments": 50} for i, (title, _) in stories.items()]})
+        if fail:
+            return httpx.Response(503)
+        text = stories[params["tags"].split("story_")[1]][1]
+        return httpx.Response(200, json={"hits": [{"objectID": "c", "author": "a", "comment_text": text}]})
+    return HackerNews(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+
+def test_threads_that_only_use_the_word_are_dropped():
+    hn = go_hn({"Plea deal allows him to go free": OFF_TOPIC, "Why we moved to Go": ON_TOPIC})
+    titles, found = asyncio.run(hn.comments("Go"))
+    assert titles == ["Why we moved to Go"] and [c.text for c in found] == [ON_TOPIC]
+
+
+def test_thread_must_both_name_the_tool_and_discuss_software():
+    assert relevance([ON_TOPIC], "Go") > 0
+    assert relevance([OFF_TOPIC], "Go") == 0
+    assert relevance([ON_TOPIC], "Widget") == 0
+    assert relevance([], "Go") == 0
+
+
+def test_search_widens_only_when_too_few_threads_are_on_topic():
+    queries = []
+    asyncio.run(go_hn({f"Go release {i}": ON_TOPIC for i in range(3)}, queries).comments("Go"))
+    assert queries == ["Go"]
+    queries.clear()
+    asyncio.run(go_hn({"Plea deal allows him to go free": OFF_TOPIC}, queries).comments("Go"))
+    assert queries == ["Go", "Go programming", "Go framework"]
+
+
+def test_hn_outage_is_an_error_not_an_empty_report():
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(go_hn({"Why we moved to Go": ON_TOPIC}, fail=True).comments("Go"))
 
 
 # --- validator -------------------------------------------------------------
@@ -120,6 +173,13 @@ def test_all_points_rejected_falls_back_to_baseline():
     assert writer == "baseline" and len(rejected) == 2
 
 
+def test_model_that_finds_nothing_is_not_replaced_by_the_baseline():
+    analyst, calls = scripted_model(reply())
+    analysis, _, _, trace = run_analysis("Widget", comments(), analyst)
+    assert analysis.pros == [] and analysis.cons == [] and len(calls) == 1
+    assert "found nothing" in trace[-1]
+
+
 def test_report_markdown_links_every_point_to_hn():
     report = investigate("Widget", hn=fake_hn(), analyst=None)
     markdown = to_markdown(report)
@@ -166,6 +226,17 @@ def test_web_does_not_cache_empty_results():
     client.get("/api/report", params={"tool": "NoSuchTool"})
     client.get("/api/report", params={"tool": "NoSuchTool"})
     assert calls == ["NoSuchTool", "NoSuchTool"]
+
+
+def test_web_does_not_cache_a_report_without_points():
+    analyst, calls = scripted_model(reply(), reply())
+
+    async def run(tool):
+        return await _investigate(tool, hn=fake_hn(), analyst=analyst)
+    client = TestClient(create_app(run=run))
+    for _ in range(2):
+        assert client.get("/api/report", params={"tool": "Widget"}).json()["cached"] is False
+    assert len(calls) == 2
 
 
 def test_web_rejects_odd_tool_names():

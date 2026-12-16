@@ -5,7 +5,8 @@
     validate   drop anything whose quote isn't in the comment it cites
     repair     if anything was dropped, send the reasons back once
     fall back  if the model fails or nothing survives, the rule-based analyst
-               writes the report instead (it is grounded by construction)
+               writes the report instead (it is grounded by construction). A model
+               that finds nothing to say about the tool is believed, not replaced
 
 Every step is written to the trace so the report shows how it was produced.
 """
@@ -28,6 +29,9 @@ async def run_analysis(tool: str, comments: list[Comment], analyst: LLMAnalyst |
             trace.append(f"model proposed {len(draft.pros)} pros, {len(draft.cons)} cons; "
                          f"validator rejected {len(dropped)}")
             rejected += dropped
+            if not draft.pros and not draft.cons:
+                trace.append("the model found nothing about this tool; publishing no points")
+                return kept, "llm", rejected, trace
             if dropped:
                 feedback = "These points were rejected. Fix or remove them:\n" + "\n".join(
                     f"- {r.side}: {r.point!r} ({r.reason})" for r in dropped)
