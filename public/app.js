@@ -42,7 +42,7 @@ async function check(tool) {
     if (!response.ok) throw new Error(body.detail?.[0]?.msg || body.detail || "Something went wrong.");
     const { report, cached } = body;
     if (!report.comments.length) {
-      $("status").textContent = `No Hacker News threads with "${tool}" in the title. Try the exact name.`;
+      $("status").textContent = `No Hacker News threads clearly about "${tool}" as a developer tool. Try a fuller name, like "GNU Make" for Make.`;
       return;
     }
     $("status").textContent = "";
