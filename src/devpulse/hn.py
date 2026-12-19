@@ -41,7 +41,8 @@ def relevance(texts: list[str], tool: str) -> float:
     """How much a thread is about the tool as software; 0 means it isn't."""
     if not texts:
         return 0
-    named = sum(names_tool(t, tool) for t in texts) / len(texts)
+    # The title already has the full name; comments shorten it ("Copilot", "Rails").
+    named = sum(any(names_tool(t, word) for word in tool.split()) for t in texts) / len(texts)
     software = sum(bool(SOFTWARE.search(t)) for t in texts) / len(texts)
     return named * software if min(named, software) >= MIN_SHARE else 0
 

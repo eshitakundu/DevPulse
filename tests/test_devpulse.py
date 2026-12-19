@@ -78,6 +78,11 @@ def test_thread_must_both_name_the_tool_and_discuss_software():
     assert relevance([], "Go") == 0
 
 
+def test_comments_may_shorten_a_name_of_several_words():
+    assert relevance(["Copilot wrote most of the Python in our backend last month."], "GitHub Copilot") > 0
+    assert relevance([OFF_TOPIC], "GitHub Copilot") == 0
+
+
 def test_search_widens_only_when_too_few_threads_are_on_topic():
     queries = []
     asyncio.run(go_hn({f"Go release {i}": ON_TOPIC for i in range(3)}, queries).comments("Go"))
