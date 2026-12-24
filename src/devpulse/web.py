@@ -55,7 +55,7 @@ def create_app(cache: Cache | None = None, run: Investigate | None = None,
             from_cache = True
         else:
             result = await run(tool)
-            if result.comments:  # don't cache empty results; HN may just have been unreachable
+            if result.pros or result.cons:  # don't cache empty results; the next try may do better
                 await cache.put(key, result.model_dump_json(), now)
             from_cache = False
         return {"report": result.model_dump(), "markdown": to_markdown(result), "cached": from_cache}
