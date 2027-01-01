@@ -54,7 +54,13 @@ class HackerNews:
     async def _search(self, **params) -> list[dict]:
         response = await self.client.get(API, params=params)
         response.raise_for_status()
-        return response.json().get("hits", [])
+        try:
+            hits = response.json()["hits"]
+        except (ValueError, KeyError, TypeError):
+            hits = None
+        if not isinstance(hits, list) or not all(isinstance(hit, dict) and "objectID" in hit for hit in hits):
+            raise httpx.DecodingError("unexpected reply from Hacker News")
+        return hits
 
     async def _candidates(self, query: str, tool: str) -> list[dict]:
         found = await self._search(query=query, tags="story", hitsPerPage=100,

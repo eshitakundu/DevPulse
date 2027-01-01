@@ -1,7 +1,6 @@
 """HTTP API for the hosted demo. The same app runs locally (uvicorn) and on Cloudflare."""
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
@@ -60,7 +59,7 @@ def create_app(cache: Cache | None = None, run: Investigate | None = None,
         else:
             try:
                 result = await run(tool)
-            except (httpx.HTTPError, json.JSONDecodeError) as exc:
+            except httpx.HTTPError as exc:
                 logger.warning("Hacker News lookup failed: %s", exc)
                 raise HTTPException(502, "Hacker News isn't answering right now. Please try again in a minute.") from None
             if result.pros or result.cons:  # don't cache empty results; the next try may do better

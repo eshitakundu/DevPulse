@@ -260,6 +260,16 @@ def test_web_explains_a_hacker_news_outage():
     assert response.status_code == 502 and "Hacker News" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("body", [b"<html>busy</html>", b"[]", b"{}", b'{"hits": null}', b'{"hits": ["x"]}'])
+def test_web_treats_an_unreadable_reply_as_an_outage(body):
+    hn = HackerNews(client=httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body))))
+
+    async def run(tool):
+        return await _investigate(tool, hn=hn, analyst=None)
+    response = TestClient(create_app(run=run)).get("/api/report", params={"tool": "Go"})
+    assert response.status_code == 502 and "Hacker News" in response.json()["detail"]
+
+
 def test_web_rejects_odd_tool_names():
     client = web_client([])
     assert client.get("/api/report", params={"tool": "<script>"}).status_code == 422
