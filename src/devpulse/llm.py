@@ -60,6 +60,6 @@ class LLMAnalyst:
             if not match:
                 raise ModelError("no JSON object in the model reply")
             return Analysis.model_validate(json.loads(match.group(0)))
-        except (httpx.HTTPError, KeyError, IndexError, json.JSONDecodeError, ValidationError) as exc:
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, json.JSONDecodeError, ValidationError) as exc:
             # Keep provider details (which may echo keys or URLs) out of reports and logs.
             raise ModelError(type(exc).__name__) from None

@@ -6,6 +6,7 @@ import pytest
 from devpulse.agent import investigate as _investigate, run_analysis as _run_analysis
 from devpulse.baseline import analyse, score
 from devpulse.hn import HackerNews, clean, names_tool, relevance
+from devpulse.llm import LLMAnalyst
 from devpulse.models import Analysis, Point
 from devpulse.render import to_markdown
 from devpulse.validator import validate
@@ -171,6 +172,14 @@ def test_model_failure_falls_back_to_baseline():
     assert writer == "baseline" and "failed" in trace[1]
 
 
+def test_empty_model_reply_falls_back_to_baseline():
+    def handler(request):
+        return httpx.Response(200, json={"choices": [{"message": {"content": None}}]})
+    analyst = LLMAnalyst(api_key="test", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    _, writer, _, _ = run_analysis("Widget", comments(), analyst)
+    assert writer == "baseline"
+
+
 def test_all_points_rejected_falls_back_to_baseline():
     bad = ("Nope", "nothing like this was ever said", ["C3"])
     analyst, _ = scripted_model(reply(pros=[bad]), reply(pros=[bad]))
@@ -242,6 +251,13 @@ def test_web_does_not_cache_a_report_without_points():
     for _ in range(2):
         assert client.get("/api/report", params={"tool": "Widget"}).json()["cached"] is False
     assert len(calls) == 2
+
+
+def test_web_explains_a_hacker_news_outage():
+    async def run(tool):
+        return await _investigate(tool, hn=go_hn({"Why we moved to Go": ON_TOPIC}, fail=True), analyst=None)
+    response = TestClient(create_app(run=run)).get("/api/report", params={"tool": "Go"})
+    assert response.status_code == 502 and "Hacker News" in response.json()["detail"]
 
 
 def test_web_rejects_odd_tool_names():
