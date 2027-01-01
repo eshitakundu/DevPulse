@@ -80,7 +80,7 @@ What this does and doesn't show: the guardrails hold however the model fails. It
 
 ## Tests
 
-28 pytest tests with mocked HTTP (no network): whole-word tool matching, dropping off-topic threads, HTML cleaning, retrieval scoping, every validator rule, negation and mixed-sentence handling in the baseline, one repair round with feedback, fallbacks on timeouts and all-rejected answers, Markdown links to every cited comment, and the web API (per-tool caching, no caching of empty results, input validation).
+30 pytest tests with mocked HTTP (no network): whole-word tool matching, dropping off-topic threads, HTML cleaning, retrieval scoping, every validator rule, negation and mixed-sentence handling in the baseline, one repair round with feedback, fallbacks on timeouts and all-rejected answers, Markdown links to every cited comment, and the web API (per-tool caching, no caching of empty results, a clear message when Hacker News is down, input validation).
 
 ## Run it
 

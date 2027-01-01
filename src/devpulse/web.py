@@ -1,10 +1,13 @@
 """HTTP API for the hosted demo. The same app runs locally (uvicorn) and on Cloudflare."""
 from __future__ import annotations
 
+import json
+import logging
 import re
 import time
 from typing import Awaitable, Callable, Protocol
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query
 
 from .agent import investigate
@@ -14,6 +17,7 @@ from .render import to_markdown
 
 TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .+#_-]{0,39}$")
 CACHE_SECONDS = 24 * 60 * 60
+logger = logging.getLogger(__name__)
 
 
 class Cache(Protocol):
@@ -50,15 +54,18 @@ def create_app(cache: Cache | None = None, run: Investigate | None = None,
         key = tool.lower()
         now = time.time()
         cached = await cache.get(key)
-        if cached and now - cached[1] < CACHE_SECONDS:
+        fresh = cached is not None and now - cached[1] < CACHE_SECONDS
+        if fresh:
             result = Report.model_validate_json(cached[0])
-            from_cache = True
         else:
-            result = await run(tool)
+            try:
+                result = await run(tool)
+            except (httpx.HTTPError, json.JSONDecodeError) as exc:
+                logger.warning("Hacker News lookup failed: %s", exc)
+                raise HTTPException(502, "Hacker News isn't answering right now. Please try again in a minute.") from None
             if result.pros or result.cons:  # don't cache empty results; the next try may do better
                 await cache.put(key, result.model_dump_json(), now)
-            from_cache = False
-        return {"report": result.model_dump(), "markdown": to_markdown(result), "cached": from_cache}
+        return {"report": result.model_dump(), "markdown": to_markdown(result), "cached": fresh}
 
     @app.get("/api/health")
     async def health() -> dict:
